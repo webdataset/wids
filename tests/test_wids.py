@@ -1,5 +1,6 @@
 import os
 import random
+import shutil
 from contextlib import contextmanager
 from unittest.mock import patch
 
@@ -60,6 +61,45 @@ class TestGz:
 
 
 class TestShardListDataset:
+    @pytest.mark.quick
+    def test_cache_dir_with_repeated_shard_basename(self, tmp_path):
+        train = tmp_path / "train" / "0.tar"
+        valid = tmp_path / "valid" / "0.tar"
+        train.parent.mkdir()
+        valid.parent.mkdir()
+        shutil.copyfile("testdata/compressed.tar", train)
+        shutil.copyfile("testdata/mpdata.tar", valid)
+        shards = [dict(url=str(train), nsamples=3), dict(url=str(valid), nsamples=100)]
+        cache_dir = tmp_path / "cache"
+        dataset = ShardListDataset(shards, cache_dir=cache_dir, lru_size=1, transformations=[])
+
+        assert [dataset[i]["__key__"] for i in (0, 3, 7, 0)] == [
+            "compressed/0001",
+            "000000",
+            "000004",
+            "compressed/0001",
+        ]
+        valid.unlink()
+        reopened = ShardListDataset([shards[1]], cache_dir=cache_dir, transformations=[])
+        assert reopened[4]["__key__"] == "000004"
+
+    @pytest.mark.quick
+    def test_cache_dir_source_paths(self, tmp_path, monkeypatch):
+        name = wids.CacheLocalname(str(tmp_path / "cache"))
+        base = "https://example.org/data/0.tar"
+        assert name(base + "?split=train") != name(base + "?split=valid")
+        for directory in ("train", "valid"):
+            (tmp_path / directory).mkdir()
+        monkeypatch.chdir(tmp_path / "train")
+        train = name("0.tar")
+        assert name((tmp_path / "train" / "0.tar").as_uri()) == train
+        monkeypatch.chdir(tmp_path / "valid")
+        assert name("0.tar") != train
+        legacy = os.fsdecode(b"caf\xff.tar")
+        assert name(legacy) == name(os.path.abspath(legacy))
+        in_cache = tmp_path / "cache" / "0.tar"
+        assert name(str(in_cache)) == str(in_cache)
+
     @pytest.fixture(scope="class")
     def class_tmpdir(self, tmp_path_factory: pytest.TempPathFactory):
         return tmp_path_factory.mktemp("class_tmpdir")

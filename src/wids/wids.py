@@ -268,10 +268,17 @@ class CacheLocalname:
         os.makedirs(cachedir, exist_ok=True)
 
     def __call__(self, shard: str) -> str:
-        """Given a URL, return a local name for the shard."""
-        path = urlparse(shard).path
-        fname = os.path.basename(path)
-        return os.path.join(self._cachedir, fname)
+        """Return a cache path keyed by the full URL or absolute local path."""
+        parsed = urlparse(shard)
+        if parsed.scheme in ("", "file"):
+            path = os.path.abspath(parsed.path)
+            if os.path.dirname(path) == os.path.abspath(self._cachedir):
+                return path
+            source = os.fsencode(path)
+        else:
+            source = shard.encode("utf-8", errors="surrogateescape")
+        digest = hashlib.sha256(source).hexdigest()
+        return os.path.join(self._cachedir, f"wids-{digest}.tar")
 
 
 class DefaultLocalname:
@@ -400,6 +407,8 @@ class ShardListDataset(Dataset[T]):
         Args:
             shards: a list of (filename, length) pairs or a URL pointing to a JSON descriptor file
             cache_size: the number of shards to keep in the cache
+            cache_dir: directory for caching shards by full URL or absolute local path.
+                Older basename-only entries are downloaded again on first use.
             lru_size: the number of shards to keep in the LRU cache
             localname: a function that maps URLs to local filenames
 
@@ -429,8 +438,6 @@ class ShardListDataset(Dataset[T]):
         self.total_length = self.cum_lengths[-1]
 
         if cache_dir is not None:
-            # when a cache dir is explicitly given, we download files into
-            # that directory without any changes
             self.cache_dir = cache_dir
             self.localname = CacheLocalname(cache_dir)
         elif localname is not None:
