@@ -25,6 +25,55 @@ def create_tarfile(tmpdir, request):
     return tarfile_name
 
 
+def _write_members(path, names):
+    with tarfile.open(path, "w") as archive:
+        for i, name in enumerate(names):
+            member = tarfile.TarInfo(name)
+            member.size = 1
+            archive.addfile(member, io.BytesIO(str(i).encode()))
+
+
+@pytest.mark.quick
+def test_repeated_member_lookup(tmp_path):
+    path = str(tmp_path / "lookup.tar")
+    _write_members(path, ["README", "a.cls", "README"])
+    reader = MMIndexedTar(path)
+    try:
+        assert reader.names() - {"README"} == {"a.cls"}
+        assert reader["README"] == ("README", b"2")
+    finally:
+        reader.close()
+
+
+@pytest.mark.quick
+@pytest.mark.parametrize("use_mmap", [False, True])
+@pytest.mark.parametrize(
+    "names, expected",
+    [
+        (["README", "a.cls", "README", "b.cls"], [("a", 1), ("b", 3)]),
+        (["a.cls", "b.cls", "a.cls", "c.cls"], [("a", 0), ("b", 1), ("a", 2), ("c", 3)]),
+        (["a.cls", "b.cls"], [("a", 0), ("b", 1)]),
+        (["a.cls", "a.txt", "a.cls", "b.cls"], [("a", 2), ("b", 3)]),
+    ],
+)
+def test_sample_positions(tmp_path, use_mmap, names, expected):
+    from contextlib import nullcontext
+
+    from wids.wids import IndexedTarSamples
+
+    path = str(tmp_path / "samples.tar")
+    _write_members(path, names)
+    warning = pytest.warns(UserWarning, match="Ignoring file README")
+    with warning if "README" in names else nullcontext():
+        samples = IndexedTarSamples(path=path, use_mmap=use_mmap, index_file=None)
+    try:
+        assert [(s["__key__"], int(s[".cls"].read())) for s in samples] == expected
+        if "a.txt" in names:
+            assert samples[0][".txt"].read() == b"1"
+    finally:
+        samples.close()
+
+
 def test_MMIndexedTar(create_tarfile):
     # Test the MMIndexedTar class
     mmindexedtar = MMIndexedTar(create_tarfile)

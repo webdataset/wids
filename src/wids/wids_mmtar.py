@@ -94,6 +94,10 @@ class MMIndexedTar:
     def names(self):
         return self.by_name.keys()
 
+    def _iter_member_names(self):
+        """Iterate names in get_file order, including repeated members."""
+        return (name for name, _, _ in self.by_index)
+
     def get_at_offset(self, offset):
         header = parse_tar_header(self.mmapped_file[offset : offset + 500])
         name = header.name.decode("utf-8").strip("\x00")

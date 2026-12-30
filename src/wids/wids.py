@@ -90,7 +90,7 @@ def group_by_key(names):
     """Group the file names by key.
 
     Args:
-        names: A list of file names.
+        names: File names in archive order.
 
     Returns:
         A list of lists of indices, where each sublist contains indices of files
@@ -160,11 +160,10 @@ class IndexedTarSamples:
         # use either the mmap or the stream based implementation
         if use_mmap:
             self.reader = MMIndexedTar(stream)
+            all_files = self.reader._iter_member_names()
         else:
             self.reader = TarFileReader(stream, index_file=index_file)
-
-        # Get list of all files in stream
-        all_files = self.reader.names()
+            all_files = self.reader.names()
 
         # Group files by key into samples
         self.samples = group_by_key(all_files)
